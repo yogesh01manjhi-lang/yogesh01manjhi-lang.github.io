@@ -33,7 +33,10 @@ function parse(html){
 }
 $('auth').onsubmit=async ev=>{
  ev.preventDefault();if(window.self!==window.top)return
- token=$('secret').value.trim();$('secret').value='';$('unlock').disabled=true;$('err').textContent='Verifying ownership…'
+ const value=$('secret').value.trim();$('secret').value='';await openOwner(value)
+}
+async function openOwner(value){
+ token=value;$('unlock').disabled=true;$('err').textContent='Verifying ownership…'
  try{
  if(!/^github_pat_[A-Za-z0-9_]+$/.test(token))throw Error('Use a fine-grained token for this repository.')
  const owner=await api('/user')
@@ -48,7 +51,7 @@ $('auth').onsubmit=async ev=>{
  if(old.base===base){all=old.all;msg='Your saved browser draft is open.'}
  else if(confirm('GitHub changed since your last save. Open the older local draft for review? Publishing it will replace the current site.')){all=old.all;msg='Older draft loaded. Check your preview before publishing.'}
  }catch{msg='A different token protected your previous draft. Restore a backup before saving a new draft.'}}
- show('profile');$('login').hidden=true;$('desk').hidden=false;note(msg)
+ try{refreshHello()}catch{};show('profile');$('login').hidden=true;$('desk').hidden=false;note(msg)
  }catch(e){token='';$('err').textContent=e.message}finally{$('unlock').disabled=false}
 }
 function bytes64(text){const bytes=encoder.encode(text);let s='';for(let i=0;i<bytes.length;i+=16384)s+=String.fromCharCode(...bytes.subarray(i,i+16384));return btoa(s)}
@@ -63,6 +66,49 @@ async function publishSite(){
  await saveLocal();note('Published to GitHub. Pages may take a few minutes to update.')
  }catch(e){note(done?'Published, but local save failed. Download a backup.':e.message)}finally{$('publish').disabled=false}
 }
+const vault='ym.platform.v1',random=n=>crypto.getRandomValues(new Uint8Array(n))
+function refreshHello(){
+ const enrolled=!!localStorage.getItem(vault)
+ $('hello').hidden=!enrolled
+ $('forget').hidden=!enrolled
+ $('enroll').hidden=enrolled||!token.startsWith('github_pat_')
+}
+async function platformKey(record){
+ const assertion=await navigator.credentials.get({publicKey:{challenge:random(32),userVerification:'required',allowCredentials:[{id:new Uint8Array(record.id),type:'public-key',transports:['internal']}],extensions:{prf:{eval:{first:new Uint8Array(record.salt)}}},timeout:90000}})
+ const result=assertion?.getClientExtensionResults()?.prf?.results?.first
+ if(!result)throw Error('This passkey does not support PRF encryption. Use Windows Hello through Chrome Password Manager instead.')
+ return crypto.subtle.importKey('raw',result,'AES-GCM',false,['encrypt','decrypt'])
+}
+function explain(e){
+ return e.name==='NotAllowedError'?'Verification was cancelled or unavailable. You can still use the token field.':e.name==='OperationError'?'Unlock failed. Sign in with your token to reset quick access.':e.message
+}
+$('enroll').onclick=async()=>{
+ if(!token.startsWith('github_pat_'))return
+ $('enroll').disabled=true
+ try{
+ if(!window.PublicKeyCredential||!await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable())throw Error('No compatible device authenticator found. Try Windows Hello through Chrome Password Manager.')
+ const credential=await navigator.credentials.create({publicKey:{rp:{name:'YM Portfolio'},user:{id:random(32),name:'yogesh01manjhi-lang',displayName:'Yogesh Manjhi'},challenge:random(32),pubKeyCredParams:[-7,-257].map(alg=>({alg,type:'public-key'})),authenticatorSelection:{authenticatorAttachment:'platform',residentKey:'preferred',userVerification:'required'},extensions:{prf:{}},timeout:90000}})
+ if(!credential?.getClientExtensionResults()?.prf?.enabled)throw Error('This passkey lacks PRF support. No token was saved. Use Windows Hello through Chrome Password Manager instead.')
+ const record={id:Array.from(new Uint8Array(credential.rawId)),salt:Array.from(random(32)),iv:Array.from(random(12))}
+ note('Confirm your passkey once more to encrypt your token.')
+ const wrapping=await platformKey(record)
+ record.cipher=Array.from(new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv:new Uint8Array(record.iv)},wrapping,encoder.encode(token))))
+ localStorage.setItem(vault,JSON.stringify(record));refreshHello();note('Quick unlock is ready in this browser. Keep your original token for recovery.')
+ }catch(e){note(explain(e))}finally{$('enroll').disabled=false}
+}
+$('forget').onclick=()=>{
+ if(!confirm('Remove the encrypted token from this browser? Keep your original token for drafts.'))return
+ localStorage.removeItem(vault);refreshHello();note('Quick unlock removed. You can delete the passkey separately in your device settings.')
+}
+$('hello').onclick=async()=>{
+ $('hello').disabled=true
+ try{
+ const record=JSON.parse(localStorage.getItem(vault)),wrapping=await platformKey(record)
+ const secret=new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:new Uint8Array(record.iv)},wrapping,new Uint8Array(record.cipher)))
+ await openOwner(secret)
+ }catch(e){$('err').textContent=explain(e)}finally{$('hello').disabled=false}
+}
+try{refreshHello()}catch{}
 const tabs=document.getElementById('tabs');const names={profile:'Profile & pages',project:'Projects',folder:'Practice folders',work:'Practice works'},el=(tag,parent,text)=>{let n=document.createElement(tag);if(parent)parent.append(n);if(text)n.textContent=text;return n},button=(p,t,fn)=>{let b=el('button',p,t);b.onclick=fn;return b},main=document.querySelector('main'),folders=()=>all.filter(x=>x.kind==='folder')
 function field(parent,o,k,label=k,choices){let l=el('label',parent,label.replace(/([A-Z])/g,' $1')),bool=typeof o[k]==='boolean',a=el(choices?'select':bool||['slug','date','number','order','url','email'].includes(k)?'input':'textarea',l);if(choices)for(let [v,t]of choices)a.add(new Option(t,v));if(bool){a.type='checkbox';a.checked=o[k]}else{if(k==='date')a.type='date';a.value=o[k]||''}a.oninput=()=>o[k]=bool?a.checked:a.value.trimEnd() }
 function upload(parent,o,k,label,type='image/*'){let box=el('details',parent);el('summary',box,label+(o[k]?' • '+o[k].name:''));if(o[k]){if(o[k].type.startsWith('image')){el('img',box).src=o[k].src;field(box,o[k],'alt','Image description')}button(box,'Remove',()=>{if(Array.isArray(o))o.splice(k,1);else delete o[k];edit(active)})}let i=el('input',box);i.type='file';i.accept=type;i.onchange=()=>{let file=i.files[0];if(!file)return;if(!file.type.match(type==='application/pdf'?/^application\/pdf$/:type==='image/*'?/^image\/(png|jpeg|webp|avif|gif)$/:/^(image\/(png|jpeg|webp|avif|gif)|video\/(webm|mp4))$/))return alert('Unsupported format. Use a web image, MP4, WebM or PDF as appropriate.');let r=new FileReader;r.onload=()=>{o[k]={src:r.result,name:file.name,type:file.type,alt:active.title};edit(active)};r.readAsDataURL(file)}}
