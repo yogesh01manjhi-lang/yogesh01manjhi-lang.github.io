@@ -138,7 +138,11 @@ async function receive(){
  if(!request||request.state!==params.get('state')||Date.now()-request.time>600000||!params.get('code'))throw Error('Sign-in cancelled or expired. Try again.')
  $('err').textContent='Checking GitHub sign-in…'
  const r=await fetch(exchange,{method:'POST',credentials:'omit',redirect:'error',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:params.get('code'),verifier:request.verifier})})
- if(!r.ok)throw Error('GitHub could not verify this account. Try signing in again.')
+ if(!r.ok){
+ const {reason}=await r.json().catch(()=>({}))
+ const msgs={owner:'Only the portfolio owner can sign in.',configuration:'Cloudflare is missing the GitHub app secret.',incorrect_client_credentials:'GitHub rejected the app credentials. Check the Cloudflare client secret.',identity:'GitHub could not return your identity.',input:'Invalid sign-in response.',bad_verification_code:'GitHub login expired. Please try again.',exchange:'GitHub declined the authorization exchange.',upstream:'GitHub authorization service is unavailable.',redirect_uri_mismatch:'The registered callback differs from the login URL.',incorrect_code_verifier:'The verification challenge failed.'}
+ throw Error(msgs[reason]||'GitHub sign-in failed (HTTP '+r.status+').')
+ }
  const result=await r.json()
  if(!result.token)throw Error('Missing GitHub authorization.')
  await openOwner(result.token,true)
