@@ -11,7 +11,7 @@ async function api(path,body,raw=false){
  return raw?r.text():r.json()
 }
 function openDb(){return new Promise((ok,no)=>{let r=indexedDB.open('ym-drafts',1);r.onupgradeneeded=()=>r.result.createObjectStore('snapshots');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)})}
-function snapshot(value){return new Promise((ok,no)=>{let tx=db.transaction('snapshots',value?'readwrite':'readonly'),s=tx.objectStore('snapshots'),r=value?s.put(value,'latest'):s.get('latest');tx.oncomplete=()=>ok(r.result);tx.onabort=()=>no(tx.error)})}
+let slot='latest';function snapshot(value){return new Promise((ok,no)=>{let tx=db.transaction('snapshots',value?'readwrite':'readonly'),s=tx.objectStore('snapshots'),r=value?s.put(value,slot):s.get(slot);tx.oncomplete=()=>ok(r.result);tx.onabort=()=>no(tx.error)})}
 async function saveLocal(){
  const iv=crypto.getRandomValues(new Uint8Array(12)),plain=JSON.stringify({base,all}),bytes=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,encoder.encode(plain))
  await snapshot({iv,bytes});dirty=JSON.stringify({base,all})!==plain
@@ -35,10 +35,10 @@ $('auth').onsubmit=async ev=>{
  ev.preventDefault();if(window.self!==window.top)return
  const value=$('secret').value.trim();$('secret').value='';await openOwner(value)
 }
-async function openOwner(value){
+async function openOwner(value,oauth=false){
  token=value;$('unlock').disabled=true;$('err').textContent='Verifying ownership…'
  try{
- if(!/^github_pat_[A-Za-z0-9_]+$/.test(token))throw Error('Use a fine-grained token for this repository.')
+ if(!oauth&&!/^github_pat_[A-Za-z0-9_]+$/.test(token))throw Error('Use a fine-grained token for this repository.')
  const owner=await api('/user')
  if(owner.id!==368110556)throw Error('Only the portfolio owner can open this dashboard.')
  const repo=await api(apiRoot)
@@ -46,7 +46,17 @@ async function openOwner(value){
  const meta=await api(filePath+'?ref=main');base=meta.sha
  all=parse(await api(apiRoot+'/git/blobs/'+base,undefined,true))
  key=await crypto.subtle.importKey('raw',await crypto.subtle.digest('SHA-256',encoder.encode('ym-draft-v1:'+token)),'AES-GCM',false,['encrypt','decrypt'])
- db=await openDb();let saved=await snapshot(),msg='Loaded the current portfolio from GitHub.'
+ db=await openDb();slot=oauth?'github-drafts':'latest'
+ if(oauth){
+ let localKey=await new Promise((ok,no)=>{const t=db.transaction('snapshots'),r=t.objectStore('snapshots').get('github-key');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)})
+ if(!localKey){
+ localKey=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt'])
+ await new Promise((ok,no)=>{const t=db.transaction('snapshots','readwrite');t.objectStore('snapshots').add(localKey,'github-key');t.oncomplete=()=>ok();t.onabort=()=>no(t.error)})
+ }
+ key=localKey
+ }
+ if($('quick'))$('quick').hidden=oauth
+ let saved=await snapshot(),msg='Loaded the current portfolio from GitHub.'
  if(saved){try{let old=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:saved.iv},key,saved.bytes)))
  if(old.base===base){all=old.all;msg='Your saved browser draft is open.'}
  else if(confirm('GitHub changed since your last save. Open the older local draft for review? Publishing it will replace the current site.')){all=old.all;msg='Older draft loaded. Check your preview before publishing.'}
@@ -109,6 +119,32 @@ $('hello').onclick=async()=>{
  }catch(e){$('err').textContent=explain(e)}finally{$('hello').disabled=false}
 }
 try{refreshHello()}catch{}
+const client='Iv23liuDUudPi8vXtffT',exchange='https://ym-portfolio-login.yogesh01manjhi.workers.dev/exchange',callback='https://yogesh01manjhi-lang.github.io/admin/'
+const url64=a=>btoa(String.fromCharCode(...a)).replaceAll('+','-').replaceAll('/','_').replaceAll('=','')
+if($('github'))$('github').onclick=async()=>{
+ try{
+ const verifier=url64(random(32)),state=url64(random(32)),challenge=url64(new Uint8Array(await crypto.subtle.digest('SHA-256',encoder.encode(verifier))))
+ sessionStorage.setItem('ym.oauth',JSON.stringify({verifier,state,time:Date.now()}))
+ location.assign('https://github.com/login/oauth/authorize?'+new URLSearchParams({client_id:client,redirect_uri:callback,state,code_challenge:challenge,code_challenge_method:'S256',allow_signup:'false',login:'yogesh01manjhi-lang'}))
+ }catch{$('err').textContent='Allow session storage to use GitHub sign-in.'}
+}
+async function receive(){
+ const params=new URLSearchParams(location.search)
+ if(!params.has('code')&&!params.has('error'))return
+ history.replaceState(null,'','/admin/')
+ try{
+ const request=JSON.parse(sessionStorage.getItem('ym.oauth'))
+ sessionStorage.removeItem('ym.oauth')
+ if(!request||request.state!==params.get('state')||Date.now()-request.time>600000||!params.get('code'))throw Error('Sign-in cancelled or expired. Try again.')
+ $('err').textContent='Checking GitHub sign-in…'
+ const r=await fetch(exchange,{method:'POST',credentials:'omit',redirect:'error',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:params.get('code'),verifier:request.verifier})})
+ if(!r.ok)throw Error('GitHub could not verify this account. Try signing in again.')
+ const result=await r.json()
+ if(!result.token)throw Error('Missing GitHub authorization.')
+ await openOwner(result.token,true)
+ }catch(e){$('err').textContent=e.message}
+}
+receive()
 const tabs=document.getElementById('tabs');const names={profile:'Profile & pages',project:'Projects',folder:'Practice folders',work:'Practice works'},el=(tag,parent,text)=>{let n=document.createElement(tag);if(parent)parent.append(n);if(text)n.textContent=text;return n},button=(p,t,fn)=>{let b=el('button',p,t);b.onclick=fn;return b},main=document.querySelector('main'),folders=()=>all.filter(x=>x.kind==='folder')
 function field(parent,o,k,label=k,choices){let l=el('label',parent,label.replace(/([A-Z])/g,' $1')),bool=typeof o[k]==='boolean',a=el(choices?'select':bool||['slug','date','number','order','url','email'].includes(k)?'input':'textarea',l);if(choices)for(let [v,t]of choices)a.add(new Option(t,v));if(bool){a.type='checkbox';a.checked=o[k]}else{if(k==='date')a.type='date';a.value=o[k]||''}a.oninput=()=>o[k]=bool?a.checked:a.value.trimEnd() }
 function upload(parent,o,k,label,type='image/*'){let box=el('details',parent);el('summary',box,label+(o[k]?' • '+o[k].name:''));if(o[k]){if(o[k].type.startsWith('image')){el('img',box).src=o[k].src;field(box,o[k],'alt','Image description')}button(box,'Remove',()=>{if(Array.isArray(o))o.splice(k,1);else delete o[k];edit(active)})}let i=el('input',box);i.type='file';i.accept=type;i.onchange=()=>{let file=i.files[0];if(!file)return;if(!file.type.match(type==='application/pdf'?/^application\/pdf$/:type==='image/*'?/^image\/(png|jpeg|webp|avif|gif)$/:/^(image\/(png|jpeg|webp|avif|gif)|video\/(webm|mp4))$/))return alert('Unsupported format. Use a web image, MP4, WebM or PDF as appropriate.');let r=new FileReader;r.onload=()=>{o[k]={src:r.result,name:file.name,type:file.type,alt:active.title};edit(active)};r.readAsDataURL(file)}}
