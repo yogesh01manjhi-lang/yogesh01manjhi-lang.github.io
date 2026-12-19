@@ -165,13 +165,27 @@ button(main,'Done',()=>show(tab));scrollTo(0,0)}
 function download(name,s){let a=document.createElement('a');a.download=name;a.href=URL.createObjectURL(new Blob([s],{type:'application/octet-stream'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)}
 function save(){download('YM-backup.json',JSON.stringify(all))}
 async function restore(i){try{let x=JSON.parse(await i.files[0].text());if(!Array.isArray(x)||!x.some(e=>e.kind==='profile'))throw Error();if(confirm('Replace the current session with this backup?')){all=x;show('profile')}}catch{alert('Choose a valid editor backup.')}}
+// Keep project links at the top of every case study, including future projects.
+function placeProjectActions(html){
+ const start=html.indexOf('function detail(e){'),end=html.indexOf('\nfunction render()',start);
+ if(start<0||end<0)throw Error('The project template changed. Publishing stopped to protect your content.');
+ let detail=html.slice(start,end);
+ if(detail.includes('class="project-actions"'))return html;
+ const header="+'<br>'+ (e.cover?media(e.cover):'')",
+       footer="+ext(a.prototype,'Figma prototype')+ext(a.video,'Watch video')+ext(a.projectUrl,'View project')";
+ const newHeader="+(pr?'<div class=\"project-actions\" style=\"display:flex;flex-wrap:wrap;gap:12px;margin:18px 0\">'+(ext(a.projectUrl,'View case study')||(e.sections.length?'<button class=\"btn\" onclick=\"document.getElementById(\\'s0\\').scrollIntoView()\">View case study ↗</button>':''))+ext(a.prototype,'Prototype')+'</div>':'')+'<br>'+ (e.cover?media(e.cover):'')",
+       newFooter="+(pr?'':ext(a.prototype,'Figma prototype'))+ext(a.video,'Watch video')+(pr?'':ext(a.projectUrl,'View project'))";
+ if(!detail.includes(header)||!detail.includes(footer))throw Error('The project template changed. Publishing stopped to protect your content.');
+ detail=detail.replace(header,()=>newHeader).replace(footer,()=>newFooter);
+ return html.slice(0,start)+detail+html.slice(end);
+}
 function build(){validate();
 let data=structuredClone(all),used=new Set(),valid=u=>{try{return /^https?:\/\//i.test(u)&&new URL(u).hostname.includes('.')}catch{return false}}
 for(let e of data){e.slug=(e.slug||e.title||e.id).toLowerCase().replace(/[^a-z0-9-]+/g,'-');e.links=e.links.filter(l=>l.name.trim()&&valid(l.url));e.sections=e.sections.filter(s=>s.text.trim()||s.media.length);if(!/^\S+@[^@ ]+\.\S+$/.test(e.fields.email||''))delete e.fields.email}
 let live=data.filter(e=>e.ready&&e.title.trim()&&(e.kind==='project'?e.fields.status==='Complete'&&e.sections.length:e.kind==='work'&&folders().some(d=>d.id===e.fields.folder&&d.title.trim())&&(e.cover||e.gallery.length||valid(e.fields.video)||valid(e.fields.projectUrl)||valid(e.fields.prototype)||e.links.length)))
 let out=data.filter(e=>e.kind==='profile'||live.includes(e)||e.kind==='folder'&&live.some(w=>w.fields.folder===e.id)).sort((a,b)=>b.date.localeCompare(a.date))
 for(let e of out){let key=e.kind+'/'+e.slug;if(used.has(key))throw Error('Duplicate URL slug '+key);used.add(key)}
-const rendered=template.replace('DATAHERE',()=>JSON.stringify(out).replaceAll('<','\\u003c'))
+const rendered=placeProjectActions(template.replace('DATAHERE',()=>JSON.stringify(out).replaceAll('<','\\u003c')))
 // Keep case study media comfortable to read, preserving its aspect ratio and zoom.
 const imageStyles=`<style id="ym-case-study-image-sizing">
 section[id^="s"] .zoom:has(> img){
