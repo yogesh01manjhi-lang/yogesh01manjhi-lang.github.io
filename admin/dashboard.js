@@ -175,16 +175,16 @@ const rendered=template.replace('DATAHERE',()=>JSON.stringify(out).replaceAll('<
 // Keep case study media comfortable to read, preserving its aspect ratio and zoom.
 const imageStyles=`<style id="ym-case-study-image-sizing">
 section[id^="s"] .zoom:has(> img){
- display:block!important;width:fit-content!important;max-width:min(100%,780px)!important;margin-inline:auto!important;
+ display:block!important;width:fit-content!important;max-width:min(100%,640px)!important;margin-inline:auto!important;
 }
 section[id^="s"] .zoom > img{
- display:block!important;width:auto!important;height:auto!important;max-width:100%!important;max-height:620px!important;object-fit:contain!important;margin-inline:auto!important;
+ display:block!important;width:auto!important;height:auto!important;max-width:100%!important;max-height:460px!important;object-fit:contain!important;margin-inline:auto!important;
 }
 @media (max-width:600px){
- section[id^="s"] .zoom > img{max-height:75vh!important}
+ section[id^="s"] .zoom > img{max-height:62vh!important}
 }
 </style>`
-return rendered.includes('id="ym-case-study-image-sizing"')?rendered:rendered.replace(/<\/head>/i,()=>imageStyles+'</head>')}
+return rendered.includes('id="ym-case-study-image-sizing"')?rendered.replace(/<style id="ym-case-study-image-sizing">[\s\S]*?<\/style>/,()=>imageStyles):rendered.replace(/<\/head>/i,()=>imageStyles+'</head>')}
 function validate(){
  for(const e of all){
  if(e.kind!=='profile'&&e.ready&&!e.slug)e.slug=e.title.trim().toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')
