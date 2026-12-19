@@ -171,7 +171,20 @@ for(let e of data){e.slug=(e.slug||e.title||e.id).toLowerCase().replace(/[^a-z0-
 let live=data.filter(e=>e.ready&&e.title.trim()&&(e.kind==='project'?e.fields.status==='Complete'&&e.sections.length:e.kind==='work'&&folders().some(d=>d.id===e.fields.folder&&d.title.trim())&&(e.cover||e.gallery.length||valid(e.fields.video)||valid(e.fields.projectUrl)||valid(e.fields.prototype)||e.links.length)))
 let out=data.filter(e=>e.kind==='profile'||live.includes(e)||e.kind==='folder'&&live.some(w=>w.fields.folder===e.id)).sort((a,b)=>b.date.localeCompare(a.date))
 for(let e of out){let key=e.kind+'/'+e.slug;if(used.has(key))throw Error('Duplicate URL slug '+key);used.add(key)}
-return template.replace('DATAHERE',()=>JSON.stringify(out).replaceAll('<','\\u003c'))}
+const rendered=template.replace('DATAHERE',()=>JSON.stringify(out).replaceAll('<','\\u003c'))
+// Keep case study media comfortable to read, preserving its aspect ratio and zoom.
+const imageStyles=`<style id="ym-case-study-image-sizing">
+section[id^="s"] .zoom:has(> img){
+ display:block!important;width:fit-content!important;max-width:min(100%,780px)!important;margin-inline:auto!important;
+}
+section[id^="s"] .zoom > img{
+ display:block!important;width:auto!important;height:auto!important;max-width:100%!important;max-height:620px!important;object-fit:contain!important;margin-inline:auto!important;
+}
+@media (max-width:600px){
+ section[id^="s"] .zoom > img{max-height:75vh!important}
+}
+</style>`
+return rendered.includes('id="ym-case-study-image-sizing"')?rendered:rendered.replace(/<\/head>/i,()=>imageStyles+'</head>')}
 function validate(){
  for(const e of all){
  if(e.kind!=='profile'&&e.ready&&!e.slug)e.slug=e.title.trim().toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')
