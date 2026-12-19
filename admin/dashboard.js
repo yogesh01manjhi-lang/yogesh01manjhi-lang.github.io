@@ -170,13 +170,15 @@ function placeProjectActions(html){
  const start=html.indexOf('function detail(e){'),end=html.indexOf('\nfunction render()',start);
  if(start<0||end<0)throw Error('The project template changed. Publishing stopped to protect your content.');
  let detail=html.slice(start,end);
- if(detail.includes('class="project-actions"'))return html;
- const header="+'<br>'+ (e.cover?media(e.cover):'')",
-       footer="+ext(a.prototype,'Figma prototype')+ext(a.video,'Watch video')+ext(a.projectUrl,'View project')";
- const newHeader="+(pr?'<div class=\"project-actions\" style=\"display:flex;flex-wrap:wrap;gap:12px;margin:18px 0\">'+(ext(a.projectUrl,'View case study')||(e.sections.length?'<button class=\"btn\" onclick=\"document.getElementById(\\'s0\\').scrollIntoView()\">View case study ↗</button>':''))+ext(a.prototype,'Prototype')+'</div>':'')+'<br>'+ (e.cover?media(e.cover):'')",
-       newFooter="+(pr?'':ext(a.prototype,'Figma prototype'))+ext(a.video,'Watch video')+(pr?'':ext(a.projectUrl,'View project'))";
- if(!detail.includes(header)||!detail.includes(footer))throw Error('The project template changed. Publishing stopped to protect your content.');
- detail=detail.replace(header,()=>newHeader).replace(footer,()=>newFooter);
+ if(detail.includes('ym-project-actions-v2'))return html;
+ const header="+'<br>'+ (e.cover?media(e.cover):'')",footer="+ext(a.prototype,'Figma prototype')+ext(a.video,'Watch video')+ext(a.projectUrl,'View project')+map(e.links,l=>ext(l.url,l.name))",
+       previousHeader="+(pr?'<div class=\"project-actions\" style=\"display:flex;flex-wrap:wrap;gap:12px;margin:18px 0\">'+(ext(a.projectUrl,'View case study')||(e.sections.length?'<button class=\"btn\" onclick=\"document.getElementById(\\'s0\\').scrollIntoView()\">View case study ↗</button>':''))+ext(a.prototype,'Prototype')+'</div>':'')+'<br>'+ (e.cover?media(e.cover):'')",previousFooter="+(pr?'':ext(a.prototype,'Figma prototype'))+ext(a.video,'Watch video')+(pr?'':ext(a.projectUrl,'View project'))+map(e.links,l=>ext(l.url,l.name))",
+       newHeader="+(pr?'<div class=\"project-actions ym-project-actions-v2\" style=\"display:flex;flex-wrap:wrap;gap:12px;margin:18px 0\">'+ext(a.prototype,'Figma prototype')+ext(a.projectUrl,'View project')+map(e.links,l=>ext(l.url,l.name))+'</div>':'')+'<br>'+ (e.cover?media(e.cover):'')",newFooter="+(pr?'':ext(a.prototype,'Figma prototype'))+ext(a.video,'Watch video')+(pr?'':ext(a.projectUrl,'View project')+map(e.links,l=>ext(l.url,l.name)))";
+ if(detail.includes(previousHeader)&&detail.includes(previousFooter)){
+   detail=detail.replace(previousHeader,()=>newHeader).replace(previousFooter,()=>newFooter);
+ }else if(detail.includes(header)&&detail.includes(footer)){
+   detail=detail.replace(header,()=>newHeader).replace(footer,()=>newFooter);
+ }else throw Error('The project template changed. Publishing stopped to protect your content.');
  return html.slice(0,start)+detail+html.slice(end);
 }
 function build(){validate();
